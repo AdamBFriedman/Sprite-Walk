@@ -2,18 +2,34 @@ import React, { Component } from 'react';
 import './App.css';
 
 export default class Scene extends Component {
-	componentDidMount() {
-		const canvas = document.getElementById('canvas');
-		const ctx = canvas.getContext('2d');
-		canvas.height = window.innerHeight;
-		canvas.width = window.innerWidth;
+	constructor(props) {
+		super(props);
+		this.canvasRef = React.createRef();
+		this.state = { error: '' };
+		this.animationFrame = null;
+	}
 
-		// load images
-		const images = {};
-		images.player = new Image();
-		images.player.src = 'https://i.ibb.co/Ybk7y06/character.png';
+	componentDidMount() {
+		const canvas = this.canvasRef.current;
+		const ctx = canvas.getContext('2d');
+		if (!ctx) {
+			this.setState({ error: 'Your browser could not display the animation.' });
+			return;
+		}
+
+		let imageLoaded = false;
+		this.resizeCanvas = () => {
+			canvas.height = window.innerHeight;
+			canvas.width = window.innerWidth;
+			if (imageLoaded && this.motionPreference.matches) drawFrame();
+		};
+		this.resizeCanvas();
+		window.addEventListener('resize', this.resizeCanvas);
+
+		const playerImage = new Image();
+		this.playerImage = playerImage;
 		const characterActions = ['up', 'top right', 'right', 'down right', 'down'];
-		const numberOfCharacters = this.state.char;
+		const numberOfCharacters = 35;
 		const characters = [];
 
 		class Character {
@@ -46,16 +62,12 @@ export default class Scene extends Component {
 					this.minFrame = 0;
 					this.frameY = 6;
 					this.maxFrame = 12;
-				} else if (this.action === 'jump') {
-					this.minFrame = 0;
-					this.frameY = 7;
-					this.maxFrame = 9;
 				}
 			}
 
 			draw() {
 				drawSprite(
-					images.player,
+					playerImage,
 					this.width * this.frameX,
 					this.height * this.frameY,
 					this.width,
@@ -80,7 +92,7 @@ export default class Scene extends Component {
 						this.y -= this.speed;
 					}
 				} else if (this.action === 'top right') {
-					if (this.y < 0 - this.height && this.x > canvas.width + this.width) {
+					if (this.y < 0 - this.height || this.x > canvas.width + this.width) {
 						this.y = canvas.height + this.height;
 						this.x = Math.random() * canvas.width;
 						this.speed = Math.random() * 2 + 3;
@@ -97,7 +109,7 @@ export default class Scene extends Component {
 						this.x += this.speed;
 					}
 				} else if (this.action === 'down right') {
-					if (this.y > canvas.height + this.height && this.x > canvas.width + this.width) {
+					if (this.y > canvas.height + this.height || this.x > canvas.width + this.width) {
 						this.y = 0 - this.height;
 						this.x = Math.random() * canvas.width;
 						this.speed = Math.random() * 2 + 3;
@@ -113,7 +125,6 @@ export default class Scene extends Component {
 					} else {
 						this.y += this.speed;
 					}
-				} else if (this.action === 'jump') {
 				}
 			}
 		}
@@ -126,7 +137,7 @@ export default class Scene extends Component {
 			ctx.drawImage(img, sX, sY, sW, sH, dX, dY, dW, dH);
 		}
 
-		function animate() {
+		function drawFrame() {
 			ctx.clearRect(0, 0, canvas.width, canvas.height);
 			for (let i = 0; i < characters.length; i++) {
 				characters[i].draw();
@@ -134,28 +145,54 @@ export default class Scene extends Component {
 			}
 		}
 
-		window.onload = setInterval(animate, 1000 / 20);
-
-		window.addEventListener('resize', function () {
-			canvas.height = window.innerHeight;
-			canvas.width = window.innerWidth;
-		});
-    }
-
-    constructor(props) {
-		super(props);
-		this.state = {
-			char: 35,
+		let lastFrame = 0;
+		const animate = (time) => {
+			if (time - lastFrame >= 1000 / 20) {
+				drawFrame();
+				lastFrame = time;
+			}
+			this.animationFrame = window.requestAnimationFrame(animate);
 		};
-		// this.handleChildClick = this.handleChildClick.bind(this);
+
+		this.motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
+		this.updateMotion = () => {
+			if (this.animationFrame !== null) window.cancelAnimationFrame(this.animationFrame);
+			this.animationFrame = null;
+			if (!imageLoaded) return;
+			if (this.motionPreference.matches) {
+				drawFrame();
+			} else {
+				lastFrame = 0;
+				this.animationFrame = window.requestAnimationFrame(animate);
+			}
+		};
+		this.motionPreference.addEventListener('change', this.updateMotion);
+		playerImage.onload = () => {
+			imageLoaded = true;
+			this.updateMotion();
+		};
+		playerImage.onerror = () => {
+			this.setState({ error: 'The sprite image could not be loaded.' });
+		};
+		playerImage.src = 'https://i.ibb.co/Ybk7y06/character.png';
 	}
-    
+
+	componentWillUnmount() {
+		if (this.animationFrame !== null) window.cancelAnimationFrame(this.animationFrame);
+		if (this.resizeCanvas) window.removeEventListener('resize', this.resizeCanvas);
+		if (this.motionPreference) this.motionPreference.removeEventListener('change', this.updateMotion);
+		if (this.playerImage) {
+			this.playerImage.onload = null;
+			this.playerImage.onerror = null;
+		}
+	}
+
 	render() {
 		return (
 			<div>
-                
-				<div className="floor"></div>
-				<canvas id="canvas"></canvas>
+				<div className="floor" aria-hidden="true"></div>
+				<canvas ref={this.canvasRef} role="img" aria-label="Animated characters walking across a stone floor"></canvas>
+				{this.state.error && <p className="scene-error" role="alert">{this.state.error}</p>}
 			</div>
 		);
 	}
